@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f8ff">
+    <meta name="description" content="Choisis la couleur de ta luge et dévale la pente avec Manon !">
+    <title>La glissade de Manon</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="game.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#" aria-label="La glissade de Manon, accueil">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span>LES AVENTURES DE MANON</span>
+      </a>
+      <span class="header-note"><span class="snowflake" aria-hidden="true">✳</span> Une descente rien qu'à toi</span>
+    </header>
+
+    <main class="page-content">
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">CHAPITRE 01 · LA GRANDE PENTE</p>
+        <h1 id="page-title">Prête pour la <span>glissade&nbsp;?</span></h1>
+        <p class="intro-copy">Choisis ta luge, retrouve Manon en haut de la montagne et vois combien de temps tu peux éviter les obstacles !</p>
+      </section>
+
+      <div class="game-layout">
+        <section class="game-card" aria-label="Jeu de glissade">
+          <div class="game-heading">
+            <div>
+              <p class="eyebrow">À TOI DE JOUER</p>
+              <h2>La pente de Manon</h2>
+              <p class="difficulty-label"><span aria-hidden="true">✦</span><span id="difficulty-level" aria-live="polite">Niveau 1 · Piste tranquille</span></p>
+            </div>
+            <div class="timer-card" aria-label="Chronomètre">
+              <span class="timer-label">TON TEMPS</span>
+              <output id="timer" class="timer-value" aria-live="off">0.00 <span>s</span></output>
+            </div>
+          </div>
+
+          <div class="game-stage">
+            <canvas id="game-canvas" width="960" height="540" aria-label="Manon descend une pente enneigée, puis affronte Antoine en évitant ses bijoux.">
+              Ton navigateur ne prend pas en charge le jeu sur canvas.
+            </canvas>
+            <div id="boss-hud" class="boss-hud" hidden>
+              <div class="boss-heading">
+                <span class="boss-kicker">COMBAT FINAL</span>
+                <strong>Antoine</strong>
+              </div>
+              <div id="boss-health-bar" class="boss-health-bar" role="progressbar" aria-label="Vie d'Antoine" aria-valuemin="0" aria-valuemax="5" aria-valuenow="5">
+                <span id="boss-health-fill" class="boss-health-fill"></span>
+              </div>
+              <span id="boss-health-count" class="boss-health-count">5 / 5</span>
+            </div>
+            <output id="player-hearts" class="player-hearts" aria-label="3 cœurs restants" aria-live="polite" hidden>♥ ♥ ♥</output>
+            <div id="game-overlay" class="game-overlay" role="status" aria-live="polite">
+              <span id="overlay-kicker" class="overlay-kicker">MANON EST PRÊTE</span>
+              <p id="overlay-title" class="overlay-title">La montagne t'attend !</p>
+              <p id="overlay-copy" class="overlay-copy">Évite les rochers pour faire durer la descente.</p>
+            </div>
+          </div>
+
+          <div class="game-actions">
+            <button id="start-button" class="start-button" type="button">
+              Allons glisser avec Manon <span aria-hidden="true">→</span>
+            </button>
+            <button id="shout-button" class="shout-button" type="button" hidden>
+              Crier « Glissade ! » <kbd>Espace</kbd>
+            </button>
+            <p id="game-hint" class="game-hint"><span class="hint-dot" aria-hidden="true"></span> Utilise les flèches ou A et D pour tourner</p>
+          </div>
+        </section>
+
+        <aside class="side-column" aria-label="Réglages et consignes">
+          <section class="side-card customization-card" aria-labelledby="customization-title">
+            <div class="card-title-row">
+              <span class="card-icon palette-icon" aria-hidden="true">✳</span>
+              <div>
+                <p class="eyebrow">À TON GOÛT</p>
+                <h2 id="customization-title">Ta luge</h2>
+              </div>
+            </div>
+            <p class="card-copy">Choisis la couleur de la planche de Manon.</p>
+
+            <label class="color-picker-label" for="sled-color">
+              <span id="selected-color-name">Orange givré</span>
+              <span class="selected-swatch" aria-hidden="true"></span>
+            </label>
+            <input id="sled-color" class="color-picker" type="color" value="#f28a4b" aria-label="Couleur de la planche de la luge">
+            <div class="color-swatches" aria-label="Couleurs suggérées">
+              <button class="swatch" type="button" data-color="#f28a4b" data-name="Orange givré" aria-label="Choisir orange givré" aria-pressed="true"></button>
+              <button class="swatch" type="button" data-color="#6b8fe8" data-name="Bleu glacier" aria-label="Choisir bleu glacier" aria-pressed="false"></button>
+              <button class="swatch" type="button" data-color="#e76583" data-name="Rose framboise" aria-label="Choisir rose framboise" aria-pressed="false"></button>
+              <button class="swatch" type="button" data-color="#51a985" data-name="Vert sapin" aria-label="Choisir vert sapin" aria-pressed="false"></button>
+              <button class="swatch" type="button" data-color="#9b72ce" data-name="Violet givré" aria-label="Choisir violet givré" aria-pressed="false"></button>
+            </div>
+          </section>
+
+          <section class="side-card instructions-card" aria-labelledby="instructions-title">
+            <div class="card-title-row">
+              <span class="card-icon controls-icon" aria-hidden="true">↔</span>
+              <div>
+                <p class="eyebrow">GARDE LE CAP</p>
+                <h2 id="instructions-title">Comment jouer</h2>
+              </div>
+            </div>
+            <div class="key-instructions">
+              <span class="keycap">←</span><span class="keycap">→</span>
+              <span>ou les touches <strong>A</strong> et <strong>D</strong></span>
+            </div>
+            <p class="small-copy">Déplace Manon à gauche et à droite pour éviter les rochers. Le chrono s'arrête au premier choc !</p>
+            <div class="touch-controls" aria-label="Commandes tactiles">
+              <button id="steer-left" class="touch-button" type="button" aria-label="Tourner à gauche">←</button>
+              <button id="steer-right" class="touch-button" type="button" aria-label="Tourner à droite">→</button>
+            </div>
+          </section>
+
+          <p class="mountain-note"><span aria-hidden="true">❄</span> Bonne descente, Manon !</p>
+        </aside>
+      </div>
+
+      <footer class="page-footer">Un peu de neige, beaucoup de courage <span aria-hidden="true">✳</span></footer>
+    </main>
+  </body>
+</html>

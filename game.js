@@ -1,0 +1,957 @@
+(() => {
+  const canvas = document.querySelector("#game-canvas");
+  const context = canvas.getContext("2d");
+  const overlay = document.querySelector("#game-overlay");
+  const overlayKicker = document.querySelector("#overlay-kicker");
+  const overlayTitle = document.querySelector("#overlay-title");
+  const overlayCopy = document.querySelector("#overlay-copy");
+  const startButton = document.querySelector("#start-button");
+  const shoutButton = document.querySelector("#shout-button");
+  const gameHint = document.querySelector("#game-hint");
+  const timerOutput = document.querySelector("#timer");
+  const difficultyOutput = document.querySelector("#difficulty-level");
+  const bossHud = document.querySelector("#boss-hud");
+  const bossHealthBar = document.querySelector("#boss-health-bar");
+  const bossHealthFill = document.querySelector("#boss-health-fill");
+  const bossHealthCount = document.querySelector("#boss-health-count");
+  const playerHeartsOutput = document.querySelector("#player-hearts");
+  const colorInput = document.querySelector("#sled-color");
+  const colorName = document.querySelector("#selected-color-name");
+  const swatches = [...document.querySelectorAll(".swatch")];
+  const leftButton = document.querySelector("#steer-left");
+  const rightButton = document.querySelector("#steer-right");
+
+  const width = canvas.width;
+  const height = canvas.height;
+  const playerY = height - 102;
+  const roadHalfWidth = 286;
+  const baseRoadSpeed = 250;
+  const speedIncreasePerLevel = 35;
+  const obstacleIntervalStart = 860;
+  const obstacleIntervalDecrease = 75;
+  const minimumObstacleInterval = 500;
+  const difficultyStepSeconds = 10;
+  const maximumDifficultyLevel = 5;
+  const bossStartSeconds = 60;
+  const bossMaxHealth = 5;
+  const playerMaxHearts = 3;
+  const bossAttackInterval = 1050;
+  const shoutCooldown = 800;
+  const bossProjectileFlightTime = 1.3;
+  const playerRadius = 23;
+  const keysDown = new Set();
+  const obstacles = [];
+  const bossProjectiles = [];
+  const jewelTypes = ["ring", "watch", "necklace", "earring"];
+  const snowflakes = Array.from({ length: 75 }, () => ({
+    x: Math.random() * width,
+    y: Math.random() * height,
+    radius: 0.8 + Math.random() * 2.1,
+    drift: 12 + Math.random() * 34
+  }));
+
+  let gameState = "ready";
+  let sledColor = colorInput.value;
+  let playerX = width / 2;
+  let worldOffset = 0;
+  let elapsed = 0;
+  let difficultyLevel = 0;
+  let bossHealth = bossMaxHealth;
+  let playerHearts = playerMaxHearts;
+  let lastFrame = 0;
+  let countdownStartedAt = 0;
+  let lastObstacleAt = 0;
+  let lastBossAttackAt = 0;
+  let lastShoutAt = -Infinity;
+  let bossIntroEndsAt = 0;
+  let playerInvulnerableUntil = 0;
+  let shoutUntil = 0;
+  let jewelIndex = 0;
+  let steeringDirection = 0;
+  let animationFrame = 0;
+
+  function roadCenterAt(y) {
+    return width / 2 + Math.sin((y + worldOffset) * 0.004) * 52;
+  }
+
+  function formatTime(seconds) {
+    return seconds.toFixed(2);
+  }
+
+  function currentRoadSpeed() {
+    return baseRoadSpeed + difficultyLevel * speedIncreasePerLevel;
+  }
+
+  function updateBossHud() {
+    bossHealthFill.style.width = `${(bossHealth / bossMaxHealth) * 100}%`;
+    bossHealthBar.setAttribute("aria-valuenow", String(bossHealth));
+    bossHealthCount.textContent = `${bossHealth} / ${bossMaxHealth}`;
+
+    const hearts = "♥ ".repeat(playerHearts) + "♡ ".repeat(playerMaxHearts - playerHearts);
+    playerHeartsOutput.textContent = hearts.trim();
+    playerHeartsOutput.setAttribute("aria-label", `${playerHearts} cœur${playerHearts === 1 ? "" : "s"} restant${playerHearts === 1 ? "" : "s"}`);
+  }
+
+  function updateDifficulty() {
+    const nextLevel = Math.min(Math.floor(elapsed / difficultyStepSeconds), maximumDifficultyLevel);
+    if (nextLevel === difficultyLevel) return;
+
+    difficultyLevel = nextLevel;
+    const levelName = difficultyLevel === maximumDifficultyLevel
+      ? "Vitesse maximale"
+      : difficultyLevel === 1
+        ? "Ça accélère !"
+        : difficultyLevel === 2
+        ? "Rochers plus fréquents"
+          : "Garde le cap !";
+    difficultyOutput.textContent = `Niveau ${difficultyLevel + 1} · ${levelName}`;
+  }
+
+  function showOverlay(kicker, title, copy) {
+    overlayKicker.textContent = kicker;
+    overlayTitle.textContent = title;
+    overlayCopy.textContent = copy;
+    overlay.classList.remove("is-hidden");
+  }
+
+  function hideOverlay() {
+    overlay.classList.add("is-hidden");
+  }
+
+  function startGame() {
+    if (["countdown", "running", "bossIntro", "boss"].includes(gameState)) return;
+
+    gameState = "countdown";
+    elapsed = 0;
+    difficultyLevel = 0;
+    bossHealth = bossMaxHealth;
+    playerHearts = playerMaxHearts;
+    difficultyOutput.textContent = "Niveau 1 · Piste tranquille";
+    worldOffset = 0;
+    lastObstacleAt = 0;
+    obstacles.length = 0;
+    bossProjectiles.length = 0;
+    bossHud.hidden = true;
+    playerHeartsOutput.hidden = true;
+    shoutButton.hidden = true;
+    startButton.hidden = false;
+    keysDown.clear();
+    steeringDirection = 0;
+    playerX = width / 2;
+    gameHint.innerHTML = '<span class="hint-dot" aria-hidden="true"></span> Utilise les flèches ou A et D pour tourner';
+    timerOutput.innerHTML = '0.00 <span>s</span>';
+    updateBossHud();
+    startButton.disabled = true;
+    startButton.innerHTML = 'Manon se prépare… <span aria-hidden="true">❄</span>';
+    showOverlay("À VOS LUGES", "3", "La descente commence bientôt…");
+    countdownStartedAt = performance.now();
+    lastFrame = countdownStartedAt;
+  }
+
+  function startBossFight(now) {
+    gameState = "bossIntro";
+    elapsed = bossStartSeconds;
+    obstacles.length = 0;
+    bossProjectiles.length = 0;
+    playerX = width / 2;
+    bossHealth = bossMaxHealth;
+    playerHearts = playerMaxHearts;
+    lastShoutAt = -Infinity;
+    playerInvulnerableUntil = 0;
+    shoutUntil = 0;
+    jewelIndex = 0;
+    bossIntroEndsAt = now + 2400;
+    bossHud.hidden = true;
+    playerHeartsOutput.hidden = true;
+    shoutButton.hidden = true;
+    startButton.hidden = true;
+    difficultyOutput.textContent = "COMBAT FINAL · ANTOINE";
+    gameHint.innerHTML = '<span class="hint-dot" aria-hidden="true"></span> Évite les bijoux et prépare ton cri !';
+    timerOutput.innerHTML = `${formatTime(bossStartSeconds)} <span>s</span>`;
+    updateBossHud();
+    showOverlay("LE BOSS FINAL", "Antoine débarque !", "Manon descend de sa luge. Évite les bijoux et prépare la barre Espace !");
+  }
+
+  function finishGame() {
+    gameState = "finished";
+    steeringDirection = 0;
+    keysDown.clear();
+    showOverlay("FIN DE LA DESCENTE", "Oups, un obstacle !", `Manon a glissé pendant ${formatTime(elapsed)} secondes.`);
+    gameHint.textContent = "Relance une partie pour retenter la descente.";
+    startButton.disabled = false;
+    startButton.innerHTML = 'Rejouer avec Manon <span aria-hidden="true">↻</span>';
+    timerOutput.innerHTML = `${formatTime(elapsed)} <span>s</span>`;
+  }
+
+  function finishBossBattle(victory) {
+    gameState = victory ? "victory" : "bossLost";
+    steeringDirection = 0;
+    keysDown.clear();
+    bossProjectiles.length = 0;
+    shoutButton.hidden = true;
+    startButton.hidden = false;
+    startButton.disabled = false;
+    startButton.innerHTML = 'Rejouer avec Manon <span aria-hidden="true">↻</span>';
+    gameHint.textContent = victory ? "Antoine est vaincu. Bravo Manon !" : "Les bijoux ont eu raison de Manon. Réessaie !";
+    showOverlay(
+      victory ? "VICTOIRE !" : "COMBAT TERMINÉ",
+      victory ? "Antoine est vaincu !" : "Manon est touchée !",
+      victory ? "La montagne est à toi, Manon !" : "Réessaie le combat final pour gagner !"
+    );
+  }
+
+  function shoutAtAntoine(now) {
+    if (gameState !== "boss" || now - lastShoutAt < shoutCooldown) return;
+
+    lastShoutAt = now;
+    shoutUntil = now + 650;
+    bossHealth = Math.max(0, bossHealth - 1);
+    updateBossHud();
+    if (bossHealth === 0) finishBossBattle(true);
+  }
+
+  function chooseColor(color, name) {
+    sledColor = color;
+    colorInput.value = color;
+    colorName.textContent = name || "Ma couleur";
+    document.documentElement.style.setProperty("--sled-color", color);
+
+    swatches.forEach((swatch) => {
+      const selected = swatch.dataset.color.toLowerCase() === color.toLowerCase();
+      swatch.setAttribute("aria-pressed", String(selected));
+      if (selected) colorName.textContent = swatch.dataset.name;
+    });
+  }
+
+  function drawBackground(deltaTime) {
+    context.fillStyle = "#eaf4f6";
+    context.fillRect(0, 0, width, height);
+
+    context.fillStyle = "#e1edf0";
+    context.beginPath();
+    for (let y = 0; y <= height; y += 28) {
+      const center = roadCenterAt(y);
+      const halfWidth = roadHalfWidth + Math.sin((y + worldOffset) * 0.003) * 13;
+      if (y === 0) context.moveTo(center - halfWidth - 42, y);
+      else context.lineTo(center - halfWidth - 42, y);
+    }
+    for (let y = height; y >= 0; y -= 28) {
+      const center = roadCenterAt(y);
+      const halfWidth = roadHalfWidth + Math.sin((y + worldOffset) * 0.003) * 13;
+      context.lineTo(center + halfWidth + 42, y);
+    }
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = "#f8fcfd";
+    context.beginPath();
+    for (let y = 0; y <= height; y += 28) {
+      const center = roadCenterAt(y);
+      const halfWidth = roadHalfWidth + Math.sin((y + worldOffset) * 0.003) * 13;
+      if (y === 0) context.moveTo(center - halfWidth, y);
+      else context.lineTo(center - halfWidth, y);
+    }
+    for (let y = height; y >= 0; y -= 28) {
+      const center = roadCenterAt(y);
+      const halfWidth = roadHalfWidth + Math.sin((y + worldOffset) * 0.003) * 13;
+      context.lineTo(center + halfWidth, y);
+    }
+    context.closePath();
+    context.fill();
+
+    context.strokeStyle = "rgba(191, 216, 223, 0.48)";
+    context.lineWidth = 2;
+    context.setLineDash([10, 17]);
+    context.lineDashOffset = -worldOffset * 0.35;
+    for (const side of [-1, 1]) {
+      context.beginPath();
+      for (let y = 0; y <= height; y += 24) {
+        const center = roadCenterAt(y);
+        const halfWidth = roadHalfWidth + Math.sin((y + worldOffset) * 0.003) * 13;
+        const x = center + side * halfWidth * 0.55;
+        if (y === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      }
+      context.stroke();
+    }
+    context.setLineDash([]);
+
+    for (const flake of snowflakes) {
+      if (gameState === "running") {
+        flake.y += (currentRoadSpeed() + flake.drift) * deltaTime;
+        if (flake.y > height) {
+          flake.y = -5;
+          flake.x = Math.random() * width;
+        }
+      }
+      context.globalAlpha = 0.48;
+      context.fillStyle = "#ffffff";
+      context.beginPath();
+      context.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.globalAlpha = 1;
+  }
+
+  function drawRock(obstacle) {
+    context.save();
+    context.translate(obstacle.x, obstacle.y);
+    context.fillStyle = "rgba(63, 75, 90, 0.13)";
+    context.beginPath();
+    context.ellipse(2, 12, 25, 9, 0, 0, Math.PI * 2);
+    context.fill();
+
+    context.fillStyle = "#778797";
+    context.beginPath();
+    context.moveTo(-24, 5);
+    context.lineTo(-20, -8);
+    context.lineTo(-9, -17);
+    context.lineTo(7, -18);
+    context.lineTo(21, -8);
+    context.lineTo(25, 5);
+    context.lineTo(14, 13);
+    context.lineTo(-15, 13);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = "#aab8c4";
+    context.beginPath();
+    context.moveTo(-18, -7);
+    context.lineTo(-8, -15);
+    context.lineTo(5, -15);
+    context.lineTo(1, -7);
+    context.lineTo(-9, -3);
+    context.closePath();
+    context.fill();
+    context.restore();
+  }
+
+  function drawManon() {
+    context.save();
+    context.translate(playerX, playerY);
+
+    context.fillStyle = "rgba(59, 86, 105, 0.16)";
+    context.beginPath();
+    context.ellipse(2, 20, 37, 17, 0, 0, Math.PI * 2);
+    context.fill();
+
+    context.strokeStyle = "#7e8997";
+    context.lineWidth = 4;
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(-21, 24);
+    context.lineTo(-17, 39);
+    context.quadraticCurveTo(0, 43, 17, 39);
+    context.lineTo(21, 24);
+    context.stroke();
+
+    context.fillStyle = sledColor;
+    context.beginPath();
+    context.moveTo(-26, 30);
+    context.quadraticCurveTo(-30, 4, -17, -22);
+    context.quadraticCurveTo(0, -30, 17, -22);
+    context.quadraticCurveTo(30, 4, 26, 30);
+    context.quadraticCurveTo(0, 38, -26, 30);
+    context.closePath();
+    context.fill();
+
+    context.strokeStyle = "rgba(255,255,255,0.72)";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(-17, 22);
+    context.quadraticCurveTo(-20, 2, -12, -16);
+    context.moveTo(17, 22);
+    context.quadraticCurveTo(20, 2, 12, -16);
+    context.stroke();
+
+    context.fillStyle = "#f4b963";
+    context.beginPath();
+    context.ellipse(0, 3, 13, 15, 0, 0, Math.PI * 2);
+    context.fill();
+
+    context.fillStyle = "#6e82c9";
+    context.beginPath();
+    context.arc(0, -13, 15, Math.PI, 0);
+    context.lineTo(14, -7);
+    context.quadraticCurveTo(0, -2, -14, -7);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = "#6e4738";
+    context.beginPath();
+    context.arc(0, -8, 9, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#f4c49b";
+    context.beginPath();
+    context.arc(0, -6, 7, 0, Math.PI * 2);
+    context.fill();
+
+    context.fillStyle = "#33435a";
+    context.beginPath();
+    context.arc(-2.5, -7, 1, 0, Math.PI * 2);
+    context.arc(2.5, -7, 1, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#d57570";
+    context.lineWidth = 1.3;
+    context.beginPath();
+    context.arc(0, -4.5, 2.5, 0.15, Math.PI - 0.15);
+    context.stroke();
+
+    context.fillStyle = "#f5d785";
+    context.beginPath();
+    context.arc(-13, 6, 3, 0, Math.PI * 2);
+    context.arc(13, 6, 3, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
+  function drawBossArena(deltaTime) {
+    const sky = context.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, "#bcd8ee");
+    sky.addColorStop(0.62, "#eff8fc");
+    sky.addColorStop(1, "#f9fcff");
+    context.fillStyle = sky;
+    context.fillRect(0, 0, width, height);
+
+    context.fillStyle = "#a8c7dc";
+    context.beginPath();
+    context.moveTo(0, 207);
+    context.lineTo(135, 88);
+    context.lineTo(250, 202);
+    context.lineTo(382, 72);
+    context.lineTo(532, 207);
+    context.lineTo(685, 94);
+    context.lineTo(820, 204);
+    context.lineTo(930, 113);
+    context.lineTo(width, 182);
+    context.lineTo(width, height);
+    context.lineTo(0, height);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = "#f7fbfd";
+    context.beginPath();
+    context.moveTo(0, 245);
+    context.quadraticCurveTo(240, 218, 440, 245);
+    context.quadraticCurveTo(700, 270, width, 232);
+    context.lineTo(width, height);
+    context.lineTo(0, height);
+    context.closePath();
+    context.fill();
+
+    for (const tree of [{ x: 74, y: 207 }, { x: 870, y: 211 }, { x: 776, y: 218 }]) {
+      context.fillStyle = "#537d79";
+      context.beginPath();
+      context.moveTo(tree.x, tree.y - 60);
+      context.lineTo(tree.x - 25, tree.y + 8);
+      context.lineTo(tree.x + 25, tree.y + 8);
+      context.closePath();
+      context.fill();
+      context.fillStyle = "#ffffff";
+      context.beginPath();
+      context.moveTo(tree.x, tree.y - 60);
+      context.lineTo(tree.x - 8, tree.y - 24);
+      context.lineTo(tree.x + 5, tree.y - 28);
+      context.lineTo(tree.x + 18, tree.y + 1);
+      context.lineTo(tree.x + 25, tree.y + 8);
+      context.lineTo(tree.x - 25, tree.y + 8);
+      context.closePath();
+      context.fill();
+    }
+
+    context.strokeStyle = "rgba(255, 255, 255, 0.75)";
+    context.lineWidth = 2;
+    for (const flake of snowflakes) {
+      flake.y += (22 + flake.drift) * deltaTime;
+      if (flake.y > height) {
+        flake.y = -5;
+        flake.x = Math.random() * width;
+      }
+      context.globalAlpha = 0.6;
+      context.beginPath();
+      context.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
+      context.fillStyle = "#ffffff";
+      context.fill();
+    }
+    context.globalAlpha = 1;
+  }
+
+  function drawAntoine(now) {
+    context.save();
+    context.translate(width / 2, 127 + Math.sin(now / 280) * 3);
+
+    context.fillStyle = "rgba(57, 57, 82, 0.17)";
+    context.beginPath();
+    context.ellipse(0, 74, 51, 13, 0, 0, Math.PI * 2);
+    context.fill();
+
+    context.strokeStyle = "#35485e";
+    context.lineWidth = 9;
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(-16, 48);
+    context.lineTo(-21, 70);
+    context.moveTo(16, 48);
+    context.lineTo(21, 70);
+    context.stroke();
+
+    context.fillStyle = "#764d78";
+    context.beginPath();
+    context.moveTo(-30, -1);
+    context.quadraticCurveTo(-44, 7, -43, 50);
+    context.lineTo(-27, 59);
+    context.lineTo(0, 49);
+    context.lineTo(27, 59);
+    context.lineTo(43, 50);
+    context.quadraticCurveTo(44, 7, 30, -1);
+    context.lineTo(0, -12);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = "#e5c26c";
+    context.beginPath();
+    context.moveTo(-29, 3);
+    context.lineTo(-12, 1);
+    context.lineTo(-1, 22);
+    context.lineTo(-13, 34);
+    context.closePath();
+    context.moveTo(29, 3);
+    context.lineTo(12, 1);
+    context.lineTo(1, 22);
+    context.lineTo(13, 34);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = "#51a9a3";
+    context.beginPath();
+    context.moveTo(-9, 4);
+    context.lineTo(9, 4);
+    context.lineTo(12, 36);
+    context.lineTo(0, 46);
+    context.lineTo(-12, 36);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = "#e7b28c";
+    context.beginPath();
+    context.ellipse(0, -26, 24, 27, 0, 0, Math.PI * 2);
+    context.fill();
+
+    context.fillStyle = "#3e344d";
+    context.beginPath();
+    context.moveTo(-23, -32);
+    context.quadraticCurveTo(-29, -57, -4, -57);
+    context.quadraticCurveTo(19, -63, 25, -39);
+    context.lineTo(19, -34);
+    context.quadraticCurveTo(1, -43, -14, -31);
+    context.closePath();
+    context.fill();
+
+    context.strokeStyle = "#3e344d";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(-15, -31);
+    context.lineTo(-6, -34);
+    context.moveTo(7, -34);
+    context.lineTo(16, -31);
+    context.stroke();
+    context.fillStyle = "#394456";
+    context.beginPath();
+    context.arc(-10, -25, 2, 0, Math.PI * 2);
+    context.arc(10, -25, 2, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#8b4e56";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(-7, -12);
+    context.quadraticCurveTo(0, -17, 8, -12);
+    context.stroke();
+
+    context.fillStyle = "#e5c26c";
+    context.beginPath();
+    context.arc(-34, 15, 7, 0, Math.PI * 2);
+    context.arc(34, 15, 7, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
+  function drawJewelry(projectile) {
+    context.save();
+    context.translate(projectile.x, projectile.y);
+    context.rotate(projectile.rotation);
+    context.shadowColor = "rgba(64, 58, 79, 0.2)";
+    context.shadowBlur = 8;
+    context.shadowOffsetY = 4;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+
+    if (projectile.kind === "ring") {
+      context.strokeStyle = "#d7a735";
+      context.lineWidth = 6;
+      context.beginPath();
+      context.ellipse(0, 3, 13, 9, -0.2, 0, Math.PI * 2);
+      context.stroke();
+      context.fillStyle = "#72cbd0";
+      context.beginPath();
+      context.moveTo(-4, -5);
+      context.lineTo(0, -13);
+      context.lineTo(5, -5);
+      context.lineTo(0, 0);
+      context.closePath();
+      context.fill();
+    } else if (projectile.kind === "watch") {
+      context.fillStyle = "#bc9745";
+      context.fillRect(-4, -18, 8, 36);
+      context.fillStyle = "#dfbd67";
+      context.beginPath();
+      context.roundRect(-13, -13, 26, 26, 7);
+      context.fill();
+      context.fillStyle = "#f6f1df";
+      context.beginPath();
+      context.arc(0, 0, 8, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = "#536476";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.moveTo(0, 0);
+      context.lineTo(0, -5);
+      context.moveTo(0, 0);
+      context.lineTo(4, 2);
+      context.stroke();
+    } else if (projectile.kind === "necklace") {
+      context.strokeStyle = "#d9b24d";
+      context.lineWidth = 4;
+      context.beginPath();
+      context.arc(0, -2, 15, 0.15, Math.PI - 0.15);
+      context.stroke();
+      context.fillStyle = "#de7195";
+      context.beginPath();
+      context.moveTo(0, 4);
+      context.lineTo(8, 13);
+      context.lineTo(0, 23);
+      context.lineTo(-8, 13);
+      context.closePath();
+      context.fill();
+    } else {
+      context.strokeStyle = "#d9b24d";
+      context.lineWidth = 4;
+      context.beginPath();
+      context.arc(0, -2, 11, 0.2, Math.PI - 0.2);
+      context.stroke();
+      context.fillStyle = "#8e79d3";
+      context.beginPath();
+      context.moveTo(0, 8);
+      context.lineTo(7, 16);
+      context.lineTo(0, 24);
+      context.lineTo(-7, 16);
+      context.closePath();
+      context.fill();
+    }
+    context.restore();
+  }
+
+  function drawManonOnFoot(now) {
+    context.save();
+    context.translate(playerX, playerY);
+    if (now < playerInvulnerableUntil && Math.floor(now / 100) % 2 === 0) {
+      context.globalAlpha = 0.42;
+    }
+
+    context.fillStyle = "rgba(59, 86, 105, 0.16)";
+    context.beginPath();
+    context.ellipse(0, 40, 29, 10, 0, 0, Math.PI * 2);
+    context.fill();
+
+    context.strokeStyle = "#4a5872";
+    context.lineWidth = 8;
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(-8, 17);
+    context.lineTo(-12, 35);
+    context.moveTo(8, 17);
+    context.lineTo(12, 35);
+    context.stroke();
+
+    context.fillStyle = "#547fc7";
+    context.beginPath();
+    context.moveTo(-15, -12);
+    context.quadraticCurveTo(-19, -20, -22, -4);
+    context.lineTo(-18, 15);
+    context.quadraticCurveTo(0, 24, 18, 15);
+    context.lineTo(22, -4);
+    context.quadraticCurveTo(18, -20, 15, -12);
+    context.quadraticCurveTo(0, -3, -15, -12);
+    context.closePath();
+    context.fill();
+
+    context.strokeStyle = "#e9b88f";
+    context.lineWidth = 7;
+    context.beginPath();
+    context.moveTo(-15, -8);
+    context.lineTo(-25, 2);
+    context.moveTo(15, -8);
+    context.lineTo(25, 2);
+    context.stroke();
+
+    context.fillStyle = "#f3c39c";
+    context.beginPath();
+    context.arc(0, -24, 16, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#704a3b";
+    context.beginPath();
+    context.arc(0, -28, 16, Math.PI, Math.PI * 2);
+    context.lineTo(14, -23);
+    context.quadraticCurveTo(0, -34, -14, -23);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = "#35435a";
+    context.beginPath();
+    context.arc(-5, -24, 1.5, 0, Math.PI * 2);
+    context.arc(5, -24, 1.5, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#ce7470";
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(0, -19, 4, 0.15, Math.PI - 0.15);
+    context.stroke();
+    context.restore();
+
+    if (now < shoutUntil) {
+      context.save();
+      context.fillStyle = "#ffffff";
+      context.strokeStyle = "#8b5daa";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.ellipse(playerX + 50, playerY - 55, 58, 23, 0, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.fillStyle = "#714b91";
+      context.font = "bold 15px 'Segoe UI', sans-serif";
+      context.textAlign = "center";
+      context.fillText("Glissade !", playerX + 50, playerY - 50);
+      context.restore();
+    }
+  }
+
+  function drawScene(deltaTime, now = performance.now()) {
+    const bossScene = ["bossIntro", "boss", "victory", "bossLost"].includes(gameState);
+    if (bossScene) {
+      drawBossArena(gameState === "boss" ? deltaTime : 0);
+      drawAntoine(now);
+      bossProjectiles.forEach(drawJewelry);
+      drawManonOnFoot(now);
+      return;
+    }
+
+    drawBackground(deltaTime);
+    obstacles.forEach(drawRock);
+    drawManon();
+  }
+
+  function updateCountdown(now) {
+    const countdownElapsed = Math.max(0, now - countdownStartedAt);
+    if (countdownElapsed < 3000) {
+      const number = 3 - Math.floor(countdownElapsed / 1000);
+      if (overlayTitle.textContent !== String(number)) {
+        showOverlay("À VOS LUGES", String(number), "La descente commence bientôt…");
+      }
+      return;
+    }
+
+    if (countdownElapsed < 3650) {
+      if (overlayTitle.textContent !== "GO !") {
+        showOverlay("LA PENTE T'ATTEND", "GO !", "C'est parti, garde le cap !");
+      }
+      return;
+    }
+
+    gameState = "running";
+    elapsed = 0;
+    lastObstacleAt = now;
+    lastFrame = now;
+    hideOverlay();
+  }
+
+  function updateGame(now, deltaTime) {
+    elapsed += deltaTime;
+    updateDifficulty();
+    if (elapsed >= bossStartSeconds) {
+      elapsed = bossStartSeconds;
+      timerOutput.innerHTML = `${formatTime(elapsed)} <span>s</span>`;
+      startBossFight(now);
+      return;
+    }
+
+    const roadSpeed = currentRoadSpeed();
+    worldOffset += roadSpeed * deltaTime;
+
+    const direction = steeringDirection || (keysDown.has("ArrowRight") || keysDown.has("d") ? 1 : 0) -
+      (keysDown.has("ArrowLeft") || keysDown.has("a") ? 1 : 0);
+    playerX += direction * 360 * deltaTime;
+
+    const roadCenter = roadCenterAt(playerY);
+    playerX = Math.max(roadCenter - roadHalfWidth + 38, Math.min(roadCenter + roadHalfWidth - 38, playerX));
+
+    const obstacleInterval = Math.max(
+      minimumObstacleInterval,
+      obstacleIntervalStart - difficultyLevel * obstacleIntervalDecrease
+    );
+    if (now - lastObstacleAt > obstacleInterval) {
+      const laneOffset = (Math.random() * 2 - 1) * (roadHalfWidth - 58);
+      obstacles.push({
+        laneOffset,
+        x: roadCenterAt(-25) + laneOffset,
+        y: -25
+      });
+      lastObstacleAt = now;
+    }
+
+    for (let index = obstacles.length - 1; index >= 0; index -= 1) {
+      const obstacle = obstacles[index];
+      obstacle.y += roadSpeed * deltaTime;
+      obstacle.x = roadCenterAt(obstacle.y) + obstacle.laneOffset;
+
+      const horizontalDistance = Math.abs(playerX - obstacle.x);
+      const verticalDistance = Math.abs(playerY - obstacle.y);
+      if (horizontalDistance < playerRadius + 19 && verticalDistance < playerRadius + 15) {
+        finishGame();
+        return;
+      }
+      if (obstacle.y > height + 35) obstacles.splice(index, 1);
+    }
+
+    timerOutput.innerHTML = `${formatTime(elapsed)} <span>s</span>`;
+  }
+
+  function launchJewel(now) {
+    const targetX = 90 + Math.random() * (width - 180);
+    const startX = width / 2;
+    const startY = 160;
+    const targetY = playerY - 15;
+    const kind = jewelTypes[jewelIndex % jewelTypes.length];
+    jewelIndex += 1;
+
+    bossProjectiles.push({
+      x: startX,
+      y: startY,
+      velocityX: (targetX - startX) / bossProjectileFlightTime,
+      velocityY: (targetY - startY) / bossProjectileFlightTime,
+      rotation: Math.random() * Math.PI,
+      spin: (Math.random() - 0.5) * 3,
+      kind
+    });
+    lastBossAttackAt = now;
+  }
+
+  function updateBossGame(now, deltaTime) {
+    const direction = steeringDirection || (keysDown.has("ArrowRight") || keysDown.has("d") ? 1 : 0) -
+      (keysDown.has("ArrowLeft") || keysDown.has("a") ? 1 : 0);
+    playerX += direction * 360 * deltaTime;
+    playerX = Math.max(43, Math.min(width - 43, playerX));
+
+    if (now - lastBossAttackAt >= bossAttackInterval) launchJewel(now);
+
+    for (let index = bossProjectiles.length - 1; index >= 0; index -= 1) {
+      const projectile = bossProjectiles[index];
+      projectile.x += projectile.velocityX * deltaTime;
+      projectile.y += projectile.velocityY * deltaTime;
+      projectile.rotation += projectile.spin * deltaTime;
+
+      if (
+        now >= playerInvulnerableUntil &&
+        Math.abs(playerX - projectile.x) < 30 &&
+        Math.abs(playerY - projectile.y) < 34
+      ) {
+        bossProjectiles.splice(index, 1);
+        playerHearts = Math.max(0, playerHearts - 1);
+        playerInvulnerableUntil = now + 1400;
+        updateBossHud();
+        if (playerHearts === 0) {
+          finishBossBattle(false);
+          return;
+        }
+        continue;
+      }
+
+      if (projectile.y > height + 35 || projectile.x < -35 || projectile.x > width + 35) {
+        bossProjectiles.splice(index, 1);
+      }
+    }
+  }
+
+  function frame(now) {
+    const deltaTime = lastFrame ? Math.min((now - lastFrame) / 1000, 0.05) : 0;
+
+    if (gameState === "countdown") {
+      updateCountdown(now);
+    } else if (gameState === "running") {
+      updateGame(now, deltaTime);
+    } else if (gameState === "bossIntro" && now >= bossIntroEndsAt) {
+      gameState = "boss";
+      lastBossAttackAt = now;
+      bossHud.hidden = false;
+      playerHeartsOutput.hidden = false;
+      shoutButton.hidden = false;
+      gameHint.innerHTML = '<span class="hint-dot" aria-hidden="true"></span> Évite les bijoux et appuie sur Espace pour crier « Glissade ! »';
+      hideOverlay();
+    } else if (gameState === "boss") {
+      updateBossGame(now, deltaTime);
+    }
+
+    const isAnimating = gameState === "running" || gameState === "boss";
+    drawScene(isAnimating ? deltaTime : 0, now);
+    lastFrame = now;
+    animationFrame = window.requestAnimationFrame(frame);
+  }
+
+  function setSteering(direction) {
+    steeringDirection = direction;
+  }
+
+  startButton.addEventListener("click", startGame);
+  shoutButton.addEventListener("click", () => shoutAtAntoine(performance.now()));
+  colorInput.addEventListener("input", () => chooseColor(colorInput.value, "Ma couleur"));
+  swatches.forEach((swatch) => {
+    swatch.addEventListener("click", () => chooseColor(swatch.dataset.color, swatch.dataset.name));
+  });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.code === "Space" && ["bossIntro", "boss"].includes(gameState)) {
+      event.preventDefault();
+      if (!event.repeat) shoutAtAntoine(performance.now());
+      return;
+    }
+
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (["ArrowLeft", "ArrowRight", "a", "d"].includes(key)) {
+      event.preventDefault();
+      keysDown.add(key);
+    }
+  });
+  window.addEventListener("keyup", (event) => {
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    keysDown.delete(key);
+  });
+  window.addEventListener("blur", () => {
+    keysDown.clear();
+    steeringDirection = 0;
+  });
+
+  for (const [button, direction] of [[leftButton, -1], [rightButton, 1]]) {
+    button.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      setSteering(direction);
+      button.setPointerCapture(event.pointerId);
+    });
+    button.addEventListener("pointerup", () => setSteering(0));
+    button.addEventListener("pointercancel", () => setSteering(0));
+    button.addEventListener("lostpointercapture", () => setSteering(0));
+  }
+
+  chooseColor(sledColor, "Orange givré");
+  drawScene(0);
+  animationFrame = window.requestAnimationFrame(frame);
+
+  window.addEventListener("pagehide", () => window.cancelAnimationFrame(animationFrame), { once: true });
+})();
