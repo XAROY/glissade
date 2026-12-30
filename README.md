@@ -17,5 +17,5 @@ Puis visite <http://localhost:8000>.
 - Le chronomètre s'arrête lorsque Manon percute un rocher. Le meilleur temps est conservé dans le navigateur.
 - Toutes les 10 secondes, la pente accélère et les rochers apparaissent plus souvent, jusqu'au niveau maximal.
 - Après 60 secondes, une fiche explique le combat contre Antoine. Quand tu es prête, démarre le combat avec **Affronter Antoine**.
-- Évite les bijoux avec les flèches ou **A/D**. Appuie sur **Espace** (ou le bouton à l'écran) pour crier « Glissade ! ». Trois bijoux touchés mettent fin au combat; cinq cris vainquent Antoine.
+- Évite les bijoux avec les flèches ou **A/D**. Antoine vise ta position et accélère ses tirs quand il faiblit. Appuie sur **Espace** (ou le bouton à l'écran) pour crier « Glissade ! » jusqu'à huit fois, avec une seconde entre les cris. Trois bijoux touchés mettent fin au combat.
 - Après la victoire, continue sur la piste sans fin et bats ton record. Les effets sonores s'activent au premier clic.

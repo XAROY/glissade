@@ -36,11 +36,13 @@
   const maximumDifficultyLevel = 5;
   const maximumEndlessDifficultyLevel = 8;
   const bossStartSeconds = 60;
-  const bossMaxHealth = 5;
+  const bossMaxHealth = 8;
   const playerMaxHearts = 3;
-  const bossAttackInterval = 1050;
-  const shoutCooldown = 800;
-  const bossProjectileFlightTime = 1.3;
+  const bossAttackInterval = 820;
+  const bossAttackIntervalDecrease = 30;
+  const minimumBossAttackInterval = 600;
+  const shoutCooldown = 1000;
+  const bossProjectileFlightTime = 1.05;
   const playerRadius = 23;
   const keysDown = new Set();
   const obstacles = [];
@@ -161,6 +163,10 @@
     return baseRoadSpeed + difficultyLevel * speedIncreasePerLevel;
   }
 
+  function bossPositionAt(now) {
+    return width / 2 + Math.sin(now / 1100) * 145;
+  }
+
   function updateBossHud() {
     bossHealthFill.style.width = `${(bossHealth / bossMaxHealth) * 100}%`;
     bossHealthBar.setAttribute("aria-valuenow", String(bossHealth));
@@ -255,7 +261,7 @@
     showOverlay(
       "LE BOSS FINAL",
       "Antoine débarque !",
-      "Manon descend de sa luge. Utilise ← → ou A/D pour éviter les bijoux. Appuie sur Espace (ou le bouton « Glissade ! ») 5 fois pour vaincre Antoine. Tu as 3 cœurs : 3 bijoux reçus et c’est terminé."
+      "Manon descend de sa luge. Utilise ← → ou A/D pour éviter les bijoux : Antoine vise ta position et accélère ses tirs quand il faiblit. Appuie sur Espace (ou le bouton « Glissade ! ») 8 fois, avec une seconde entre les cris. Tu as 3 cœurs : 3 bijoux reçus et c’est terminé."
     );
     bossStartButton.hidden = false;
     playSound("boss");
@@ -609,7 +615,7 @@
 
   function drawAntoine(now) {
     context.save();
-    context.translate(width / 2, 127 + Math.sin(now / 280) * 3);
+    context.translate(bossPositionAt(now), 127 + Math.sin(now / 280) * 3);
 
     context.fillStyle = "rgba(57, 57, 82, 0.17)";
     context.beginPath();
@@ -958,9 +964,9 @@
   }
 
   function launchJewel(now) {
-    const targetX = 90 + Math.random() * (width - 180);
-    const startX = width / 2;
-    const startY = 160;
+    const targetX = Math.max(45, Math.min(width - 45, playerX + (Math.random() - 0.5) * 80));
+    const startX = bossPositionAt(now);
+    const startY = 180;
     const targetY = playerY - 15;
     const kind = jewelTypes[jewelIndex % jewelTypes.length];
     jewelIndex += 1;
@@ -986,7 +992,11 @@
     playerX += direction * 360 * deltaTime;
     playerX = Math.max(43, Math.min(width - 43, playerX));
 
-    if (now - lastBossAttackAt >= bossAttackInterval) launchJewel(now);
+    const attackInterval = Math.max(
+      minimumBossAttackInterval,
+      bossAttackInterval - (bossMaxHealth - bossHealth) * bossAttackIntervalDecrease
+    );
+    if (now - lastBossAttackAt >= attackInterval) launchJewel(now);
 
     for (let index = bossProjectiles.length - 1; index >= 0; index -= 1) {
       const projectile = bossProjectiles[index];
