@@ -51,6 +51,8 @@
   const maximumDifficultyLevel = 5;
   const maximumEndlessDifficultyLevel = 8;
   const bossStartSeconds = 60;
+  const stuntStartSeconds = 150;
+  const stuntDuration = 3800;
   const bossMaxHealth = 8;
   const playerMaxHearts = 3;
   const bossAttackInterval = 820;
@@ -98,6 +100,8 @@
   let bestTime = 0;
   let lastFrame = 0;
   let countdownStartedAt = 0;
+  let stuntStartedAt = 0;
+  let stuntPlayed = false;
   let lastObstacleAt = 0;
   let lastBossAttackAt = 0;
   let lastShoutAt = -Infinity;
@@ -221,7 +225,8 @@
       jewel: [[920, 0.09, "sine", 0.025, 1250, 0], [1240, 0.12, "sine", 0.02, 760, 0.08]],
       shout: [[310, 0.3, "sawtooth", 0.055, 780, 0], [760, 0.2, "triangle", 0.04, 1160, 0.15]],
       damage: [[300, 0.18, "triangle", 0.05, 150, 0], [180, 0.23, "sine", 0.04, 110, 0.16]],
-      victory: [[523, 0.16, "triangle", 0.045, 523, 0], [659, 0.16, "triangle", 0.045, 659, 0.17], [784, 0.28, "triangle", 0.05, 1047, 0.34]]
+      victory: [[523, 0.16, "triangle", 0.045, 523, 0], [659, 0.16, "triangle", 0.045, 659, 0.17], [784, 0.28, "triangle", 0.05, 1047, 0.34]],
+      stunt: [[660, 0.16, "triangle", 0.045, 880, 0], [880, 0.2, "triangle", 0.04, 1175, 0.14], [1047, 0.3, "sine", 0.04, 1320, 0.3]]
     };
 
     const notes = sounds[name];
@@ -290,6 +295,7 @@
     gameState = "countdown";
     elapsed = 0;
     difficultyLevel = 0;
+    stuntPlayed = false;
     bossHealth = bossMaxHealth;
     playerHearts = playerMaxHearts;
     difficultyOutput.textContent = "Niveau 1 · Piste tranquille";
@@ -496,7 +502,7 @@
     context.setLineDash([]);
 
     for (const flake of snowflakes) {
-      if (gameState === "running" || gameState === "endless") {
+      if (gameState === "running" || gameState === "endless" || gameState === "stunt") {
         flake.y += (currentRoadSpeed() + flake.drift) * deltaTime;
         if (flake.y > height) {
           flake.y = -5;
@@ -655,14 +661,15 @@
     drawingContext.restore();
   }
 
-  function drawManon() {
+  function drawManon(originX = playerX, originY = playerY, rotation = 0, shadowY = originY, shadowScale = 1) {
     context.save();
-    context.translate(playerX, playerY);
+    context.translate(originX, originY);
 
-    context.fillStyle = "rgba(59, 86, 105, 0.16)";
+    context.fillStyle = `rgba(59, 86, 105, ${0.16 * shadowScale})`;
     context.beginPath();
-    context.ellipse(2, 20, 37, 17, 0, 0, Math.PI * 2);
+    context.ellipse(2, shadowY - originY + 20, 37 * shadowScale, 17 * shadowScale, 0, 0, Math.PI * 2);
     context.fill();
+    context.rotate(rotation);
 
     context.strokeStyle = "#7e8997";
     context.lineWidth = 4;
@@ -1090,6 +1097,26 @@
   }
 
   function drawScene(deltaTime, now = performance.now()) {
+    if (gameState === "stunt") {
+      drawBackground(deltaTime);
+      const progress = Math.min(1, Math.max(0, (now - stuntStartedAt) / stuntDuration));
+      const airtime = Math.sin(progress * Math.PI);
+      const manonX = width / 2 + Math.sin(progress * Math.PI * 2) * 120;
+      const manonY = playerY - airtime * 245;
+      drawManon(manonX, manonY, Math.sin(progress * Math.PI * 2) * 0.22, playerY, 1 - airtime * 0.55);
+
+      context.save();
+      context.globalAlpha = 0.45 + airtime * 0.55;
+      context.fillStyle = "#527be0";
+      context.shadowColor = "rgba(50, 81, 150, 0.2)";
+      context.shadowBlur = 12;
+      context.font = '900 34px "Segoe UI", sans-serif';
+      context.textAlign = "center";
+      context.fillText("LE GRAND SAUT !", width / 2, 72);
+      context.restore();
+      return;
+    }
+
     const bossScene = ["bossIntro", "boss", "victory", "bossLost"].includes(gameState);
     if (bossScene) {
       drawBossArena(gameState === "boss" ? deltaTime : 0);
@@ -1133,6 +1160,20 @@
   function updateGame(now, deltaTime) {
     elapsed += deltaTime;
     updateDifficulty();
+    if (gameState === "endless" && !stuntPlayed && elapsed >= stuntStartSeconds) {
+      elapsed = stuntStartSeconds;
+      gameState = "stunt";
+      stuntPlayed = true;
+      stuntStartedAt = now;
+      obstacles.length = 0;
+      keysDown.clear();
+      steeringDirection = 0;
+      playerX = width / 2;
+      timerOutput.innerHTML = `${formatTime(elapsed)} <span>s</span>`;
+      playSound("stunt");
+      return;
+    }
+
     if (gameState === "running" && elapsed >= bossStartSeconds) {
       elapsed = bossStartSeconds;
       timerOutput.innerHTML = `${formatTime(elapsed)} <span>s</span>`;
@@ -1179,6 +1220,18 @@
     }
 
     timerOutput.innerHTML = `${formatTime(elapsed)} <span>s</span>`;
+  }
+
+  function updateStunt(now, deltaTime) {
+    worldOffset += currentRoadSpeed() * deltaTime;
+    if (now - stuntStartedAt < stuntDuration) return;
+
+    gameState = "endless";
+    obstacles.length = 0;
+    keysDown.clear();
+    steeringDirection = 0;
+    playerX = width / 2;
+    lastObstacleAt = now;
   }
 
   function launchJewel(now) {
@@ -1252,11 +1305,13 @@
       updateCountdown(now);
     } else if (gameState === "running" || gameState === "endless") {
       updateGame(now, deltaTime);
+    } else if (gameState === "stunt") {
+      updateStunt(now, deltaTime);
     } else if (gameState === "boss") {
       updateBossGame(now, deltaTime);
     }
 
-    const isAnimating = ["running", "endless", "boss"].includes(gameState);
+    const isAnimating = ["running", "endless", "stunt", "boss"].includes(gameState);
     drawScene(isAnimating ? deltaTime : 0, now);
     lastFrame = now;
     animationFrame = window.requestAnimationFrame(frame);
