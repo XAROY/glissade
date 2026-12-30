@@ -14,6 +14,8 @@ Puis visite <http://localhost:8000>.
 
 - Clique sur **Allons glisser avec Manon** et attends le décompte.
 - Dirige la luge avec les flèches gauche/droite ou les touches **A** et **D**. Sur mobile, utilise les boutons à l'écran.
-- Le chronomètre s'arrête lorsque Manon percute un rocher.
+- Le chronomètre s'arrête lorsque Manon percute un rocher. Le meilleur temps est conservé dans le navigateur.
 - Toutes les 10 secondes, la pente accélère et les rochers apparaissent plus souvent, jusqu'au niveau maximal.
-- Après 60 secondes, Manon descend de sa luge et affronte Antoine : évite les bijoux, puis appuie sur **Espace** (ou le bouton à l'écran) pour crier « Glissade ! ». Trois bijoux touchés mettent fin au combat; cinq cris vainquent Antoine.
+- Après 60 secondes, une fiche explique le combat contre Antoine. Quand tu es prête, démarre le combat avec **Affronter Antoine**.
+- Évite les bijoux avec les flèches ou **A/D**. Appuie sur **Espace** (ou le bouton à l'écran) pour crier « Glissade ! ». Trois bijoux touchés mettent fin au combat; cinq cris vainquent Antoine.
+- Après la victoire, continue sur la piste sans fin et bats ton record. Les effets sonores s'activent au premier clic.

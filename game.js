@@ -6,6 +6,8 @@
   const overlayTitle = document.querySelector("#overlay-title");
   const overlayCopy = document.querySelector("#overlay-copy");
   const startButton = document.querySelector("#start-button");
+  const bossStartButton = document.querySelector("#boss-start-button");
+  const continueButton = document.querySelector("#continue-button");
   const shoutButton = document.querySelector("#shout-button");
   const gameHint = document.querySelector("#game-hint");
   const timerOutput = document.querySelector("#timer");
@@ -32,6 +34,7 @@
   const minimumObstacleInterval = 500;
   const difficultyStepSeconds = 10;
   const maximumDifficultyLevel = 5;
+  const maximumEndlessDifficultyLevel = 8;
   const bossStartSeconds = 60;
   const bossMaxHealth = 5;
   const playerMaxHearts = 3;
@@ -58,17 +61,93 @@
   let difficultyLevel = 0;
   let bossHealth = bossMaxHealth;
   let playerHearts = playerMaxHearts;
+  let bestTime = 0;
   let lastFrame = 0;
   let countdownStartedAt = 0;
   let lastObstacleAt = 0;
   let lastBossAttackAt = 0;
   let lastShoutAt = -Infinity;
-  let bossIntroEndsAt = 0;
   let playerInvulnerableUntil = 0;
   let shoutUntil = 0;
   let jewelIndex = 0;
   let steeringDirection = 0;
   let animationFrame = 0;
+  let audioContext = null;
+  let soundEnabled = true;
+
+  function loadBestTime() {
+    try {
+      const storedTime = Number(window.localStorage.getItem("manon-best-time"));
+      return Number.isFinite(storedTime) && storedTime > 0 ? storedTime : 0;
+    } catch (error) {
+      console.warn("Impossible de charger le record de Manon.", error);
+      return 0;
+    }
+  }
+
+  function saveBestTime() {
+    if (elapsed <= bestTime) return false;
+
+    bestTime = elapsed;
+    try {
+      window.localStorage.setItem("manon-best-time", String(bestTime));
+    } catch (error) {
+      console.warn("Impossible de sauvegarder le record de Manon.", error);
+    }
+    return true;
+  }
+
+  function enableSound() {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) {
+      soundEnabled = false;
+      return;
+    }
+
+    try {
+      if (!audioContext) audioContext = new AudioContextConstructor();
+      if (audioContext.state === "suspended") {
+        audioContext.resume().catch((error) => console.warn("Impossible d'activer les effets sonores.", error));
+      }
+    } catch (error) {
+      soundEnabled = false;
+      console.warn("Les effets sonores ne sont pas disponibles.", error);
+    }
+  }
+
+  function playTone(frequency, duration, type, volume, endFrequency = frequency, delay = 0) {
+    if (!soundEnabled || !audioContext || audioContext.state !== "running") return;
+
+    const startAt = audioContext.currentTime + delay;
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, startAt);
+    oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, endFrequency), startAt + duration);
+    gain.gain.setValueAtTime(0.001, startAt);
+    gain.gain.exponentialRampToValueAtTime(volume, startAt + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start(startAt);
+    oscillator.stop(startAt + duration + 0.02);
+  }
+
+  function playSound(name) {
+    const sounds = {
+      countdown: [[530, 0.1, "square", 0.045, 440, 0]],
+      go: [[660, 0.12, "triangle", 0.045, 880, 0], [880, 0.18, "triangle", 0.04, 1100, 0.12]],
+      crash: [[180, 0.32, "sawtooth", 0.07, 55, 0]],
+      boss: [[330, 0.14, "triangle", 0.045, 440, 0], [440, 0.14, "triangle", 0.045, 587, 0.16], [587, 0.26, "triangle", 0.05, 392, 0.32]],
+      jewel: [[920, 0.09, "sine", 0.025, 1250, 0], [1240, 0.12, "sine", 0.02, 760, 0.08]],
+      shout: [[310, 0.3, "sawtooth", 0.055, 780, 0], [760, 0.2, "triangle", 0.04, 1160, 0.15]],
+      damage: [[300, 0.18, "triangle", 0.05, 150, 0], [180, 0.23, "sine", 0.04, 110, 0.16]],
+      victory: [[523, 0.16, "triangle", 0.045, 523, 0], [659, 0.16, "triangle", 0.045, 659, 0.17], [784, 0.28, "triangle", 0.05, 1047, 0.34]]
+    };
+
+    const notes = sounds[name];
+    if (notes) notes.forEach((note) => playTone(...note));
+  }
 
   function roadCenterAt(y) {
     return width / 2 + Math.sin((y + worldOffset) * 0.004) * 52;
@@ -93,12 +172,13 @@
   }
 
   function updateDifficulty() {
-    const nextLevel = Math.min(Math.floor(elapsed / difficultyStepSeconds), maximumDifficultyLevel);
+    const difficultyCap = gameState === "endless" ? maximumEndlessDifficultyLevel : maximumDifficultyLevel;
+    const nextLevel = Math.min(Math.floor(elapsed / difficultyStepSeconds), difficultyCap);
     if (nextLevel === difficultyLevel) return;
 
     difficultyLevel = nextLevel;
-    const levelName = difficultyLevel === maximumDifficultyLevel
-      ? "Vitesse maximale"
+    const levelName = difficultyLevel === difficultyCap
+      ? gameState === "endless" ? "Rythme maximal" : "Vitesse maximale"
       : difficultyLevel === 1
         ? "Ça accélère !"
         : difficultyLevel === 2
@@ -111,6 +191,8 @@
     overlayKicker.textContent = kicker;
     overlayTitle.textContent = title;
     overlayCopy.textContent = copy;
+    bossStartButton.hidden = true;
+    continueButton.hidden = true;
     overlay.classList.remove("is-hidden");
   }
 
@@ -119,8 +201,9 @@
   }
 
   function startGame() {
-    if (["countdown", "running", "bossIntro", "boss"].includes(gameState)) return;
+    if (["countdown", "running", "bossIntro", "boss", "endless"].includes(gameState)) return;
 
+    enableSound();
     gameState = "countdown";
     elapsed = 0;
     difficultyLevel = 0;
@@ -144,11 +227,12 @@
     startButton.disabled = true;
     startButton.innerHTML = 'Manon se prépare… <span aria-hidden="true">❄</span>';
     showOverlay("À VOS LUGES", "3", "La descente commence bientôt…");
+    playSound("countdown");
     countdownStartedAt = performance.now();
     lastFrame = countdownStartedAt;
   }
 
-  function startBossFight(now) {
+  function startBossFight() {
     gameState = "bossIntro";
     elapsed = bossStartSeconds;
     obstacles.length = 0;
@@ -160,7 +244,6 @@
     playerInvulnerableUntil = 0;
     shoutUntil = 0;
     jewelIndex = 0;
-    bossIntroEndsAt = now + 2400;
     bossHud.hidden = true;
     playerHeartsOutput.hidden = true;
     shoutButton.hidden = true;
@@ -169,18 +252,30 @@
     gameHint.innerHTML = '<span class="hint-dot" aria-hidden="true"></span> Évite les bijoux et prépare ton cri !';
     timerOutput.innerHTML = `${formatTime(bossStartSeconds)} <span>s</span>`;
     updateBossHud();
-    showOverlay("LE BOSS FINAL", "Antoine débarque !", "Manon descend de sa luge. Évite les bijoux et prépare la barre Espace !");
+    showOverlay(
+      "LE BOSS FINAL",
+      "Antoine débarque !",
+      "Manon descend de sa luge. Utilise ← → ou A/D pour éviter les bijoux. Appuie sur Espace (ou le bouton « Glissade ! ») 5 fois pour vaincre Antoine. Tu as 3 cœurs : 3 bijoux reçus et c’est terminé."
+    );
+    bossStartButton.hidden = false;
+    playSound("boss");
   }
 
   function finishGame() {
     gameState = "finished";
     steeringDirection = 0;
     keysDown.clear();
-    showOverlay("FIN DE LA DESCENTE", "Oups, un obstacle !", `Manon a glissé pendant ${formatTime(elapsed)} secondes.`);
-    gameHint.textContent = "Relance une partie pour retenter la descente.";
+    bossHud.hidden = true;
+    playerHeartsOutput.hidden = true;
+    shoutButton.hidden = true;
+    const recordMessage = saveBestTime() ? " Nouveau record !" : ` Record : ${formatTime(bestTime)} s.`;
+    showOverlay("FIN DE LA DESCENTE", "Oups, un obstacle !", `Manon a glissé pendant ${formatTime(elapsed)} secondes.${recordMessage}`);
+    gameHint.textContent = "Essaie encore ou bats ton record !";
     startButton.disabled = false;
     startButton.innerHTML = 'Rejouer avec Manon <span aria-hidden="true">↻</span>';
+    startButton.hidden = false;
     timerOutput.innerHTML = `${formatTime(elapsed)} <span>s</span>`;
+    playSound("crash");
   }
 
   function finishBossBattle(victory) {
@@ -189,15 +284,50 @@
     keysDown.clear();
     bossProjectiles.length = 0;
     shoutButton.hidden = true;
+    bossHud.hidden = true;
+    playerHeartsOutput.hidden = true;
     startButton.hidden = false;
     startButton.disabled = false;
     startButton.innerHTML = 'Rejouer avec Manon <span aria-hidden="true">↻</span>';
-    gameHint.textContent = victory ? "Antoine est vaincu. Bravo Manon !" : "Les bijoux ont eu raison de Manon. Réessaie !";
+    const recordMessage = saveBestTime() ? " Nouveau record !" : ` Record : ${formatTime(bestTime)} s.`;
+    if (victory) {
+      gameHint.textContent = "Antoine est vaincu. Continue la descente pour battre ton record !";
+      playSound("victory");
+    } else {
+      gameHint.textContent = "Les bijoux ont eu raison de Manon. Réessaie !";
+      playSound("damage");
+    }
     showOverlay(
       victory ? "VICTOIRE !" : "COMBAT TERMINÉ",
       victory ? "Antoine est vaincu !" : "Manon est touchée !",
-      victory ? "La montagne est à toi, Manon !" : "Réessaie le combat final pour gagner !"
+      victory
+        ? `La montagne est à toi, Manon ! Temps : ${formatTime(elapsed)} s.${recordMessage}`
+        : `Réessaie le combat final pour gagner ! Temps : ${formatTime(elapsed)} s.${recordMessage}`
     );
+    if (victory) continueButton.hidden = false;
+  }
+
+  function continueEndlessDescent() {
+    gameState = "endless";
+    keysDown.clear();
+    steeringDirection = 0;
+    obstacles.length = 0;
+    playerX = width / 2;
+    worldOffset = 0;
+    difficultyLevel = Math.min(
+      Math.floor(elapsed / difficultyStepSeconds),
+      maximumEndlessDifficultyLevel
+    );
+    lastObstacleAt = performance.now();
+    bossHud.hidden = true;
+    playerHeartsOutput.hidden = true;
+    shoutButton.hidden = true;
+    startButton.hidden = true;
+    difficultyOutput.textContent = `DESCENTE SANS FIN · NIVEAU ${difficultyLevel + 1}`;
+    gameHint.innerHTML = '<span class="hint-dot" aria-hidden="true"></span> La descente continue ! Évite les rochers et bats ton record.';
+    timerOutput.innerHTML = `${formatTime(elapsed)} <span>s</span>`;
+    hideOverlay();
+    playSound("go");
   }
 
   function shoutAtAntoine(now) {
@@ -207,6 +337,7 @@
     shoutUntil = now + 650;
     bossHealth = Math.max(0, bossHealth - 1);
     updateBossHud();
+    playSound("shout");
     if (bossHealth === 0) finishBossBattle(true);
   }
 
@@ -277,7 +408,7 @@
     context.setLineDash([]);
 
     for (const flake of snowflakes) {
-      if (gameState === "running") {
+      if (gameState === "running" || gameState === "endless") {
         flake.y += (currentRoadSpeed() + flake.drift) * deltaTime;
         if (flake.y > height) {
           flake.y = -5;
@@ -755,6 +886,7 @@
       const number = 3 - Math.floor(countdownElapsed / 1000);
       if (overlayTitle.textContent !== String(number)) {
         showOverlay("À VOS LUGES", String(number), "La descente commence bientôt…");
+        playSound("countdown");
       }
       return;
     }
@@ -762,6 +894,7 @@
     if (countdownElapsed < 3650) {
       if (overlayTitle.textContent !== "GO !") {
         showOverlay("LA PENTE T'ATTEND", "GO !", "C'est parti, garde le cap !");
+        playSound("go");
       }
       return;
     }
@@ -776,10 +909,10 @@
   function updateGame(now, deltaTime) {
     elapsed += deltaTime;
     updateDifficulty();
-    if (elapsed >= bossStartSeconds) {
+    if (gameState === "running" && elapsed >= bossStartSeconds) {
       elapsed = bossStartSeconds;
       timerOutput.innerHTML = `${formatTime(elapsed)} <span>s</span>`;
-      startBossFight(now);
+      startBossFight();
       return;
     }
 
@@ -842,9 +975,12 @@
       kind
     });
     lastBossAttackAt = now;
+    playSound("jewel");
   }
 
   function updateBossGame(now, deltaTime) {
+    elapsed += deltaTime;
+    timerOutput.innerHTML = `${formatTime(elapsed)} <span>s</span>`;
     const direction = steeringDirection || (keysDown.has("ArrowRight") || keysDown.has("d") ? 1 : 0) -
       (keysDown.has("ArrowLeft") || keysDown.has("a") ? 1 : 0);
     playerX += direction * 360 * deltaTime;
@@ -867,6 +1003,7 @@
         playerHearts = Math.max(0, playerHearts - 1);
         playerInvulnerableUntil = now + 1400;
         updateBossHud();
+        playSound("damage");
         if (playerHearts === 0) {
           finishBossBattle(false);
           return;
@@ -885,21 +1022,13 @@
 
     if (gameState === "countdown") {
       updateCountdown(now);
-    } else if (gameState === "running") {
+    } else if (gameState === "running" || gameState === "endless") {
       updateGame(now, deltaTime);
-    } else if (gameState === "bossIntro" && now >= bossIntroEndsAt) {
-      gameState = "boss";
-      lastBossAttackAt = now;
-      bossHud.hidden = false;
-      playerHeartsOutput.hidden = false;
-      shoutButton.hidden = false;
-      gameHint.innerHTML = '<span class="hint-dot" aria-hidden="true"></span> Évite les bijoux et appuie sur Espace pour crier « Glissade ! »';
-      hideOverlay();
     } else if (gameState === "boss") {
       updateBossGame(now, deltaTime);
     }
 
-    const isAnimating = gameState === "running" || gameState === "boss";
+    const isAnimating = ["running", "endless", "boss"].includes(gameState);
     drawScene(isAnimating ? deltaTime : 0, now);
     lastFrame = now;
     animationFrame = window.requestAnimationFrame(frame);
@@ -910,6 +1039,16 @@
   }
 
   startButton.addEventListener("click", startGame);
+  bossStartButton.addEventListener("click", () => {
+    gameState = "boss";
+    lastBossAttackAt = performance.now();
+    bossHud.hidden = false;
+    playerHeartsOutput.hidden = false;
+    shoutButton.hidden = false;
+    gameHint.innerHTML = '<span class="hint-dot" aria-hidden="true"></span> Évite les bijoux et appuie sur Espace pour crier « Glissade ! »';
+    hideOverlay();
+  });
+  continueButton.addEventListener("click", continueEndlessDescent);
   shoutButton.addEventListener("click", () => shoutAtAntoine(performance.now()));
   colorInput.addEventListener("input", () => chooseColor(colorInput.value, "Ma couleur"));
   swatches.forEach((swatch) => {
@@ -949,6 +1088,7 @@
     button.addEventListener("lostpointercapture", () => setSteering(0));
   }
 
+  bestTime = loadBestTime();
   chooseColor(sledColor, "Orange givré");
   drawScene(0);
   animationFrame = window.requestAnimationFrame(frame);

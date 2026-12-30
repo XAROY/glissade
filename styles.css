@@ -311,7 +311,7 @@ input {
   z-index: 3;
   top: 50%;
   left: 50%;
-  width: min(360px, calc(100% - 36px));
+  width: min(430px, calc(100% - 36px));
   padding: 21px 24px 19px;
   transform: translate(-50%, -50%);
   border: 1px solid rgba(255, 255, 255, 0.78);
@@ -351,6 +351,41 @@ input {
   color: #7e8ba0;
   font-size: 0.76rem;
   line-height: 1.5;
+}
+
+.overlay-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.overlay-button {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 10px;
+  background: #587fe0;
+  color: #fff;
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.overlay-button:hover {
+  background: #496fce;
+}
+
+.overlay-button:focus-visible {
+  outline: 3px solid #9cb7ff;
+  outline-offset: 3px;
+}
+
+.overlay-button[hidden] {
+  display: none;
 }
 
 .game-actions {
