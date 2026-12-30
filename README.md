@@ -13,6 +13,7 @@ python -m http.server 8000
 Puis visite <http://localhost:8000>.
 
 - Clique sur **Allons glisser avec Manon** et attends le décompte.
+- Avant la course, clique sur **Personnaliser Manon** pour modifier sa coiffure, son chapeau, ses yeux, ses vêtements ou sa barbe. L'apparence est conservée dans le navigateur.
 - Dirige la luge avec les flèches gauche/droite ou les touches **A** et **D**. Sur mobile, utilise les boutons à l'écran.
 - Le chronomètre s'arrête lorsque Manon percute un rocher. Le meilleur temps est conservé dans le navigateur.
 - Toutes les 10 secondes, la pente accélère et les rochers apparaissent plus souvent, jusqu'au niveau maximal.

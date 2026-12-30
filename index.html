@@ -66,6 +66,9 @@
           </div>
 
           <div class="game-actions">
+            <button id="customize-button" class="customize-button" type="button">
+              Personnaliser Manon <span aria-hidden="true">✦</span>
+            </button>
             <button id="start-button" class="start-button" type="button">
               Allons glisser avec Manon <span aria-hidden="true">→</span>
             </button>
@@ -75,6 +78,74 @@
             <p id="game-hint" class="game-hint"><span class="hint-dot" aria-hidden="true"></span> Utilise les flèches ou A et D pour tourner</p>
           </div>
         </section>
+
+        <dialog id="character-dialog" class="character-dialog" aria-labelledby="character-title">
+          <div class="character-dialog-header">
+            <div>
+              <p class="eyebrow">TON AVENTURIÈRE, TON STYLE</p>
+              <h2 id="character-title">Personnalise Manon</h2>
+            </div>
+            <button id="close-character-dialog" class="dialog-close" type="button" aria-label="Fermer la personnalisation">×</button>
+          </div>
+          <div class="character-editor">
+            <section class="character-preview-panel" aria-label="Aperçu de Manon">
+              <canvas id="character-preview" width="320" height="400" aria-label="Portrait rapproché de Manon avec son apparence actuelle"></canvas>
+              <p>Aperçu de ton personnage</p>
+            </section>
+            <section class="character-options" aria-label="Options d'apparence">
+              <label class="appearance-field">
+                <span>Coiffure</span>
+                <select id="hair-style">
+                  <option value="ponytail">Queue de cheval</option>
+                  <option value="short">Cheveux courts</option>
+                  <option value="pigtails">Couettes</option>
+                  <option value="curly">Boucles</option>
+                </select>
+              </label>
+              <label class="appearance-field">
+                <span>Couleur des cheveux</span>
+                <input id="hair-color" type="color" value="#704a3b">
+              </label>
+              <label class="appearance-field">
+                <span>Chapeau</span>
+                <select id="hat-style">
+                  <option value="beanie">Bonnet</option>
+                  <option value="cap">Casquette</option>
+                  <option value="crown">Couronne</option>
+                  <option value="none">Sans chapeau</option>
+                </select>
+              </label>
+              <label class="appearance-field">
+                <span>Couleur des yeux</span>
+                <input id="eye-color" type="color" value="#35435a">
+              </label>
+              <label class="appearance-field">
+                <span>Chandail</span>
+                <input id="shirt-color" type="color" value="#547fc7">
+              </label>
+              <label class="appearance-field">
+                <span>Tenue du bas</span>
+                <select id="lower-style">
+                  <option value="pants">Pantalon</option>
+                  <option value="dress">Robe</option>
+                </select>
+              </label>
+              <label class="appearance-field">
+                <span>Couleur du pantalon / de la robe</span>
+                <input id="lower-color" type="color" value="#4a5872">
+              </label>
+              <label class="appearance-field">
+                <span>Barbe</span>
+                <select id="beard-style">
+                  <option value="none">Pas de barbe</option>
+                  <option value="stubble">Barbe courte</option>
+                  <option value="full">Barbe fournie</option>
+                </select>
+              </label>
+              <p class="appearance-note">Ton style sera conservé sur cet appareil.</p>
+            </section>
+          </div>
+        </dialog>
 
         <aside class="side-column" aria-label="Réglages et consignes">
           <section class="side-card customization-card" aria-labelledby="customization-title">

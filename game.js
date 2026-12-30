@@ -5,6 +5,11 @@
   const overlayKicker = document.querySelector("#overlay-kicker");
   const overlayTitle = document.querySelector("#overlay-title");
   const overlayCopy = document.querySelector("#overlay-copy");
+  const customizeButton = document.querySelector("#customize-button");
+  const characterDialog = document.querySelector("#character-dialog");
+  const closeCharacterDialogButton = document.querySelector("#close-character-dialog");
+  const characterPreview = document.querySelector("#character-preview");
+  const previewContext = characterPreview.getContext("2d");
   const startButton = document.querySelector("#start-button");
   const bossStartButton = document.querySelector("#boss-start-button");
   const continueButton = document.querySelector("#continue-button");
@@ -22,6 +27,16 @@
   const swatches = [...document.querySelectorAll(".swatch")];
   const leftButton = document.querySelector("#steer-left");
   const rightButton = document.querySelector("#steer-right");
+  const appearanceInputs = {
+    hairStyle: document.querySelector("#hair-style"),
+    hairColor: document.querySelector("#hair-color"),
+    hatStyle: document.querySelector("#hat-style"),
+    eyeColor: document.querySelector("#eye-color"),
+    shirtColor: document.querySelector("#shirt-color"),
+    lowerStyle: document.querySelector("#lower-style"),
+    lowerColor: document.querySelector("#lower-color"),
+    beardStyle: document.querySelector("#beard-style")
+  };
 
   const width = canvas.width;
   const height = canvas.height;
@@ -44,6 +59,22 @@
   const shoutCooldown = 1000;
   const bossProjectileFlightTime = 1.05;
   const playerRadius = 23;
+  const defaultAppearance = {
+    hairStyle: "ponytail",
+    hairColor: "#704a3b",
+    hatStyle: "beanie",
+    eyeColor: "#35435a",
+    shirtColor: "#547fc7",
+    lowerStyle: "pants",
+    lowerColor: "#4a5872",
+    beardStyle: "none"
+  };
+  const appearanceChoices = {
+    hairStyle: ["ponytail", "short", "pigtails", "curly"],
+    hatStyle: ["beanie", "cap", "crown", "none"],
+    lowerStyle: ["pants", "dress"],
+    beardStyle: ["none", "stubble", "full"]
+  };
   const keysDown = new Set();
   const obstacles = [];
   const bossProjectiles = [];
@@ -57,6 +88,7 @@
 
   let gameState = "ready";
   let sledColor = colorInput.value;
+  let appearance = { ...defaultAppearance };
   let playerX = width / 2;
   let worldOffset = 0;
   let elapsed = 0;
@@ -97,6 +129,51 @@
       console.warn("Impossible de sauvegarder le record de Manon.", error);
     }
     return true;
+  }
+
+  function loadAppearance() {
+    try {
+      const savedAppearance = JSON.parse(window.localStorage.getItem("manon-appearance") || "null");
+      if (!savedAppearance || typeof savedAppearance !== "object") return { ...defaultAppearance };
+
+      const loadedAppearance = { ...defaultAppearance };
+      for (const [key, choices] of Object.entries(appearanceChoices)) {
+        if (choices.includes(savedAppearance[key])) loadedAppearance[key] = savedAppearance[key];
+      }
+      for (const key of ["hairColor", "eyeColor", "shirtColor", "lowerColor"]) {
+        if (typeof savedAppearance[key] === "string" && /^#[\da-f]{6}$/i.test(savedAppearance[key])) {
+          loadedAppearance[key] = savedAppearance[key];
+        }
+      }
+      return loadedAppearance;
+    } catch (error) {
+      console.warn("Impossible de charger l'apparence de Manon.", error);
+      return { ...defaultAppearance };
+    }
+  }
+
+  function saveAppearance() {
+    try {
+      window.localStorage.setItem("manon-appearance", JSON.stringify(appearance));
+    } catch (error) {
+      console.warn("Impossible de sauvegarder l'apparence de Manon.", error);
+    }
+  }
+
+  function updateAppearanceFromInputs() {
+    appearance = Object.fromEntries(
+      Object.entries(appearanceInputs).map(([key, input]) => [key, input.value])
+    );
+    saveAppearance();
+    drawCharacterPreview();
+    drawScene(0);
+  }
+
+  function syncAppearanceInputs() {
+    for (const [key, input] of Object.entries(appearanceInputs)) {
+      input.value = appearance[key];
+    }
+    drawCharacterPreview();
   }
 
   function enableSound() {
@@ -224,6 +301,7 @@
     playerHeartsOutput.hidden = true;
     shoutButton.hidden = true;
     startButton.hidden = false;
+    customizeButton.disabled = true;
     keysDown.clear();
     steeringDirection = 0;
     playerX = width / 2;
@@ -253,6 +331,7 @@
     bossHud.hidden = true;
     playerHeartsOutput.hidden = true;
     shoutButton.hidden = true;
+    customizeButton.disabled = true;
     startButton.hidden = true;
     difficultyOutput.textContent = "COMBAT FINAL · ANTOINE";
     gameHint.innerHTML = '<span class="hint-dot" aria-hidden="true"></span> Évite les bijoux et prépare ton cri !';
@@ -274,6 +353,7 @@
     bossHud.hidden = true;
     playerHeartsOutput.hidden = true;
     shoutButton.hidden = true;
+    customizeButton.disabled = false;
     const recordMessage = saveBestTime() ? " Nouveau record !" : ` Record : ${formatTime(bestTime)} s.`;
     showOverlay("FIN DE LA DESCENTE", "Oups, un obstacle !", `Manon a glissé pendant ${formatTime(elapsed)} secondes.${recordMessage}`);
     gameHint.textContent = "Essaie encore ou bats ton record !";
@@ -294,6 +374,7 @@
     playerHeartsOutput.hidden = true;
     startButton.hidden = false;
     startButton.disabled = false;
+    customizeButton.disabled = false;
     startButton.innerHTML = 'Rejouer avec Manon <span aria-hidden="true">↻</span>';
     const recordMessage = saveBestTime() ? " Nouveau record !" : ` Record : ${formatTime(bestTime)} s.`;
     if (victory) {
@@ -328,6 +409,7 @@
     bossHud.hidden = true;
     playerHeartsOutput.hidden = true;
     shoutButton.hidden = true;
+    customizeButton.disabled = true;
     startButton.hidden = true;
     difficultyOutput.textContent = `DESCENTE SANS FIN · NIVEAU ${difficultyLevel + 1}`;
     gameHint.innerHTML = '<span class="hint-dot" aria-hidden="true"></span> La descente continue ! Évite les rochers et bats ton record.';
@@ -463,6 +545,116 @@
     context.restore();
   }
 
+  function drawManonHead(drawingContext, centerY, scale) {
+    drawingContext.save();
+    drawingContext.translate(0, centerY);
+    drawingContext.scale(scale, scale);
+
+    drawingContext.fillStyle = appearance.hairColor;
+    drawingContext.beginPath();
+    drawingContext.ellipse(0, -1, 9, 10, 0, 0, Math.PI * 2);
+    drawingContext.fill();
+
+    if (appearance.hairStyle === "ponytail") {
+      drawingContext.beginPath();
+      drawingContext.moveTo(6, -8);
+      drawingContext.quadraticCurveTo(18, -10, 13, 2);
+      drawingContext.quadraticCurveTo(11, 9, 7, 7);
+      drawingContext.lineTo(7, -1);
+      drawingContext.closePath();
+      drawingContext.fill();
+    } else if (appearance.hairStyle === "pigtails") {
+      drawingContext.beginPath();
+      drawingContext.arc(-9, -5, 4, 0, Math.PI * 2);
+      drawingContext.arc(9, -5, 4, 0, Math.PI * 2);
+      drawingContext.fill();
+      drawingContext.fillRect(-13, -4, 4, 10);
+      drawingContext.fillRect(9, -4, 4, 10);
+    } else if (appearance.hairStyle === "curly") {
+      for (const curl of [{ x: -7, y: -7 }, { x: 0, y: -10 }, { x: 7, y: -7 }]) {
+        drawingContext.beginPath();
+        drawingContext.arc(curl.x, curl.y, 4.5, 0, Math.PI * 2);
+        drawingContext.fill();
+      }
+    }
+
+    drawingContext.fillStyle = "#f4c49b";
+    drawingContext.beginPath();
+    drawingContext.ellipse(0, 0, 7, 8, 0, 0, Math.PI * 2);
+    drawingContext.fill();
+
+    if (appearance.beardStyle === "full") {
+      drawingContext.fillStyle = appearance.hairColor;
+      drawingContext.beginPath();
+      drawingContext.moveTo(-7, 1);
+      drawingContext.quadraticCurveTo(-8, 8, 0, 11);
+      drawingContext.quadraticCurveTo(8, 8, 7, 1);
+      drawingContext.quadraticCurveTo(0, 5, -7, 1);
+      drawingContext.closePath();
+      drawingContext.fill();
+    } else if (appearance.beardStyle === "stubble") {
+      drawingContext.fillStyle = appearance.hairColor;
+      drawingContext.globalAlpha = 0.68;
+      for (const dot of [{ x: -4, y: 5 }, { x: 0, y: 7 }, { x: 4, y: 5 }, { x: -6, y: 3 }, { x: 6, y: 3 }]) {
+        drawingContext.beginPath();
+        drawingContext.arc(dot.x, dot.y, 0.8, 0, Math.PI * 2);
+        drawingContext.fill();
+      }
+      drawingContext.globalAlpha = 1;
+    }
+
+    if (appearance.hatStyle === "beanie") {
+      drawingContext.fillStyle = "#6e82c9";
+      drawingContext.beginPath();
+      drawingContext.arc(0, -5, 9, Math.PI, 0);
+      drawingContext.lineTo(9, -1);
+      drawingContext.lineTo(-9, -1);
+      drawingContext.closePath();
+      drawingContext.fill();
+      drawingContext.fillStyle = "#91a5e8";
+      drawingContext.fillRect(-9, -3, 18, 2.5);
+      drawingContext.beginPath();
+      drawingContext.arc(0, -14, 2, 0, Math.PI * 2);
+      drawingContext.fill();
+    } else if (appearance.hatStyle === "cap") {
+      drawingContext.fillStyle = "#e38a58";
+      drawingContext.beginPath();
+      drawingContext.arc(0, -4, 9, Math.PI, 0);
+      drawingContext.lineTo(9, -1);
+      drawingContext.lineTo(-9, -1);
+      drawingContext.closePath();
+      drawingContext.fill();
+      drawingContext.beginPath();
+      drawingContext.ellipse(5, -1, 8, 2, 0, 0, Math.PI * 2);
+      drawingContext.fill();
+    } else if (appearance.hatStyle === "crown") {
+      drawingContext.fillStyle = "#e7bd56";
+      drawingContext.beginPath();
+      drawingContext.moveTo(-9, -2);
+      drawingContext.lineTo(-8, -12);
+      drawingContext.lineTo(-3, -8);
+      drawingContext.lineTo(0, -14);
+      drawingContext.lineTo(4, -8);
+      drawingContext.lineTo(8, -12);
+      drawingContext.lineTo(9, -2);
+      drawingContext.closePath();
+      drawingContext.fill();
+      drawingContext.fillRect(-9, -2, 18, 3);
+    }
+
+    drawingContext.fillStyle = appearance.eyeColor;
+    drawingContext.beginPath();
+    drawingContext.arc(-2.5, -1, 0.95, 0, Math.PI * 2);
+    drawingContext.arc(2.5, -1, 0.95, 0, Math.PI * 2);
+    drawingContext.fill();
+    drawingContext.strokeStyle = "#d57570";
+    drawingContext.lineWidth = 1;
+    drawingContext.beginPath();
+    drawingContext.arc(0, 3, 2.5, 0.15, Math.PI - 0.15);
+    drawingContext.stroke();
+    drawingContext.restore();
+  }
+
   function drawManon() {
     context.save();
     context.translate(playerX, playerY);
@@ -501,38 +693,32 @@
     context.quadraticCurveTo(20, 2, 12, -16);
     context.stroke();
 
-    context.fillStyle = "#f4b963";
+    context.fillStyle = appearance.lowerColor;
+    context.beginPath();
+    if (appearance.lowerStyle === "dress") {
+      context.moveTo(-11, -1);
+      context.lineTo(11, -1);
+      context.quadraticCurveTo(14, 11, 17, 22);
+      context.lineTo(-17, 22);
+      context.quadraticCurveTo(-14, 11, -11, -1);
+    } else {
+      context.moveTo(-9, 6);
+      context.lineTo(9, 6);
+      context.lineTo(11, 25);
+      context.lineTo(2, 25);
+      context.lineTo(0, 13);
+      context.lineTo(-2, 25);
+      context.lineTo(-11, 25);
+    }
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = appearance.shirtColor;
     context.beginPath();
     context.ellipse(0, 3, 13, 15, 0, 0, Math.PI * 2);
     context.fill();
 
-    context.fillStyle = "#6e82c9";
-    context.beginPath();
-    context.arc(0, -13, 15, Math.PI, 0);
-    context.lineTo(14, -7);
-    context.quadraticCurveTo(0, -2, -14, -7);
-    context.closePath();
-    context.fill();
-
-    context.fillStyle = "#6e4738";
-    context.beginPath();
-    context.arc(0, -8, 9, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "#f4c49b";
-    context.beginPath();
-    context.arc(0, -6, 7, 0, Math.PI * 2);
-    context.fill();
-
-    context.fillStyle = "#33435a";
-    context.beginPath();
-    context.arc(-2.5, -7, 1, 0, Math.PI * 2);
-    context.arc(2.5, -7, 1, 0, Math.PI * 2);
-    context.fill();
-    context.strokeStyle = "#d57570";
-    context.lineWidth = 1.3;
-    context.beginPath();
-    context.arc(0, -4.5, 2.5, 0.15, Math.PI - 0.15);
-    context.stroke();
+    drawManonHead(context, -6, 1);
 
     context.fillStyle = "#f5d785";
     context.beginPath();
@@ -787,88 +973,120 @@
     context.restore();
   }
 
-  function drawManonOnFoot(now) {
-    context.save();
-    context.translate(playerX, playerY);
+  function drawManonOnFoot(now, drawingContext = context, originX = playerX, originY = playerY, scale = 1) {
+    const ctx = drawingContext;
+    ctx.save();
+    ctx.translate(originX, originY);
+    ctx.scale(scale, scale);
     if (now < playerInvulnerableUntil && Math.floor(now / 100) % 2 === 0) {
-      context.globalAlpha = 0.42;
+      ctx.globalAlpha = 0.42;
     }
 
-    context.fillStyle = "rgba(59, 86, 105, 0.16)";
-    context.beginPath();
-    context.ellipse(0, 40, 29, 10, 0, 0, Math.PI * 2);
-    context.fill();
+    ctx.fillStyle = "rgba(59, 86, 105, 0.16)";
+    ctx.beginPath();
+    ctx.ellipse(0, 40, 29, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-    context.strokeStyle = "#4a5872";
-    context.lineWidth = 8;
-    context.lineCap = "round";
-    context.beginPath();
-    context.moveTo(-8, 17);
-    context.lineTo(-12, 35);
-    context.moveTo(8, 17);
-    context.lineTo(12, 35);
-    context.stroke();
+    ctx.strokeStyle = appearance.lowerColor;
+    ctx.lineWidth = 8;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-8, 17);
+    ctx.lineTo(-12, 35);
+    ctx.moveTo(8, 17);
+    ctx.lineTo(12, 35);
+    ctx.stroke();
 
-    context.fillStyle = "#547fc7";
-    context.beginPath();
-    context.moveTo(-15, -12);
-    context.quadraticCurveTo(-19, -20, -22, -4);
-    context.lineTo(-18, 15);
-    context.quadraticCurveTo(0, 24, 18, 15);
-    context.lineTo(22, -4);
-    context.quadraticCurveTo(18, -20, 15, -12);
-    context.quadraticCurveTo(0, -3, -15, -12);
-    context.closePath();
-    context.fill();
+    ctx.fillStyle = appearance.shirtColor;
+    ctx.beginPath();
+    ctx.moveTo(-15, -12);
+    ctx.quadraticCurveTo(-19, -20, -22, -4);
+    ctx.lineTo(-18, 15);
+    ctx.quadraticCurveTo(0, 24, 18, 15);
+    ctx.lineTo(22, -4);
+    ctx.quadraticCurveTo(18, -20, 15, -12);
+    ctx.quadraticCurveTo(0, -3, -15, -12);
+    ctx.closePath();
+    ctx.fill();
 
-    context.strokeStyle = "#e9b88f";
-    context.lineWidth = 7;
-    context.beginPath();
-    context.moveTo(-15, -8);
-    context.lineTo(-25, 2);
-    context.moveTo(15, -8);
-    context.lineTo(25, 2);
-    context.stroke();
+    if (appearance.lowerStyle === "dress") {
+      ctx.fillStyle = appearance.lowerColor;
+      ctx.beginPath();
+      ctx.moveTo(-14, 5);
+      ctx.lineTo(14, 5);
+      ctx.quadraticCurveTo(18, 17, 23, 27);
+      ctx.lineTo(-23, 27);
+      ctx.quadraticCurveTo(-18, 17, -14, 5);
+      ctx.closePath();
+      ctx.fill();
+    }
 
-    context.fillStyle = "#f3c39c";
-    context.beginPath();
-    context.arc(0, -24, 16, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "#704a3b";
-    context.beginPath();
-    context.arc(0, -28, 16, Math.PI, Math.PI * 2);
-    context.lineTo(14, -23);
-    context.quadraticCurveTo(0, -34, -14, -23);
-    context.closePath();
-    context.fill();
+    ctx.strokeStyle = "#e9b88f";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(-15, -8);
+    ctx.lineTo(-25, 2);
+    ctx.moveTo(15, -8);
+    ctx.lineTo(25, 2);
+    ctx.stroke();
 
-    context.fillStyle = "#35435a";
-    context.beginPath();
-    context.arc(-5, -24, 1.5, 0, Math.PI * 2);
-    context.arc(5, -24, 1.5, 0, Math.PI * 2);
-    context.fill();
-    context.strokeStyle = "#ce7470";
-    context.lineWidth = 1.5;
-    context.beginPath();
-    context.arc(0, -19, 4, 0.15, Math.PI - 0.15);
-    context.stroke();
-    context.restore();
+    drawManonHead(ctx, -24, 2);
+
+    ctx.fillStyle = "#e5c26c";
+    ctx.beginPath();
+    ctx.arc(-4, 4, 1.5, 0, Math.PI * 2);
+    ctx.arc(4, 4, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
     if (now < shoutUntil) {
-      context.save();
-      context.fillStyle = "#ffffff";
-      context.strokeStyle = "#8b5daa";
-      context.lineWidth = 2;
-      context.beginPath();
-      context.ellipse(playerX + 50, playerY - 55, 58, 23, 0, 0, Math.PI * 2);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#714b91";
-      context.font = "bold 15px 'Segoe UI', sans-serif";
-      context.textAlign = "center";
-      context.fillText("Glissade !", playerX + 50, playerY - 50);
-      context.restore();
+      ctx.save();
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#8b5daa";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(originX + 50 * scale, originY - 55 * scale, 58 * scale, 23 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#714b91";
+      ctx.font = `bold ${15 * scale}px 'Segoe UI', sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillText("Glissade !", originX + 50 * scale, originY - 50 * scale);
+      ctx.restore();
     }
+  }
+
+  function drawCharacterPreview() {
+    const previewWidth = characterPreview.width;
+    const previewHeight = characterPreview.height;
+    const sky = previewContext.createLinearGradient(0, 0, 0, previewHeight);
+    sky.addColorStop(0, "#e0edff");
+    sky.addColorStop(1, "#f7fbfd");
+    previewContext.fillStyle = sky;
+    previewContext.fillRect(0, 0, previewWidth, previewHeight);
+
+    previewContext.fillStyle = "#cbdcf0";
+    previewContext.beginPath();
+    previewContext.moveTo(0, 178);
+    previewContext.lineTo(74, 80);
+    previewContext.lineTo(145, 170);
+    previewContext.lineTo(235, 65);
+    previewContext.lineTo(320, 160);
+    previewContext.lineTo(320, 400);
+    previewContext.lineTo(0, 400);
+    previewContext.closePath();
+    previewContext.fill();
+
+    previewContext.fillStyle = "#f8fcff";
+    previewContext.beginPath();
+    previewContext.moveTo(0, 230);
+    previewContext.quadraticCurveTo(150, 195, 320, 230);
+    previewContext.lineTo(320, 400);
+    previewContext.lineTo(0, 400);
+    previewContext.closePath();
+    previewContext.fill();
+
+    drawManonOnFoot(Number.MAX_SAFE_INTEGER, previewContext, previewWidth / 2, 282, 2.65);
   }
 
   function drawScene(deltaTime, now = performance.now()) {
@@ -1049,6 +1267,14 @@
   }
 
   startButton.addEventListener("click", startGame);
+  customizeButton.addEventListener("click", () => {
+    syncAppearanceInputs();
+    characterDialog.showModal();
+  });
+  closeCharacterDialogButton.addEventListener("click", () => characterDialog.close());
+  Object.values(appearanceInputs).forEach((input) => {
+    input.addEventListener("input", updateAppearanceFromInputs);
+  });
   bossStartButton.addEventListener("click", () => {
     gameState = "boss";
     lastBossAttackAt = performance.now();
@@ -1099,6 +1325,8 @@
   }
 
   bestTime = loadBestTime();
+  appearance = loadAppearance();
+  syncAppearanceInputs();
   chooseColor(sledColor, "Orange givré");
   drawScene(0);
   animationFrame = window.requestAnimationFrame(frame);
